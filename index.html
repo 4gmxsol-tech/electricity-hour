@@ -68,9 +68,20 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .rows .tag{font-size:10px;color:#8d7a5e}
 .meta{margin-top:12px;font-size:11px;color:#9d8a6d;line-height:1.7}
 #toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 84px);transform:translateX(-50%) translateY(-8px);
-  background:#2a1f14ee;border:1px solid #4a3a26;color:#ffe0b0;font-size:12.5px;padding:9px 15px;border-radius:999px;
+  background:#2a1f14f2;border:1px solid #6b5333;color:#ffe6bd;font-size:14px;font-weight:600;padding:11px 18px;border-radius:16px;
   opacity:0;transition:opacity .25s,transform .25s;pointer-events:none;z-index:30;max-width:88vw;text-align:center}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.tb.hint{border-color:#ffc163;animation:hintPulse 1.15s ease-in-out infinite}
+@keyframes hintPulse{0%,100%{box-shadow:0 0 0 0 #ffc16300;transform:scale(1)}50%{box-shadow:0 0 0 3px #ffc16366,0 0 22px #ff9d0088;transform:scale(1.04)}}
+.clock.dim b,.clock.dim span{opacity:.3}
+.clock b{transition:opacity .3s}
+.bars i{transition:background .12s,box-shadow .12s,transform .12s}
+.bars i.on{transform:scaleY(1.15)}
+.bars i.over{background:#ff4d33;border-color:#ff8a7a;box-shadow:0 0 10px #ff3b1f88}
+#loadnum{display:inline-block;transition:transform .18s}
+#loadnum.bad{color:#ff6a52}
+.bars.alarm{animation:barShake .4s}
+@keyframes barShake{0%,100%{transform:translateX(0)}25%{transform:translateX(-3px)}75%{transform:translateX(3px)}}
 </style>
 </head>
 <body>
@@ -84,7 +95,6 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
         <div class="bars" id="loadbars"></div>
       </div>
     </div>
-    <div id="hint">الكهرباء شغالة</div>
   </header>
   <div id="stage"><canvas id="c"></canvas></div>
   <div id="pad"></div>
@@ -94,9 +104,8 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
   <div class="card">
     <div class="logo">⚡</div>
     <h1>ساعة الكهرباء</h1>
-    <p>الكهرباء بتجي ساعة واحدة في اليوم. عندك <b>٦٠ دقيقة</b> تعمل فيها كل حاجة — وكل حاجة بتاكل من الساعة.</p>
-    <p class="dim">دوس على الحاجة عشان تشغّلها. لو زوّدت الحمل على ٥، الفيوز بيضرب وتقعد في الضلمة. والتلاجة بترجع تسخن لو فصلتها.</p>
-    <button class="primary" id="start">ابدأ الساعة</button>
+    <p>الكهرباء بتجي ساعة واحدة في اليوم.</p>
+    <button class="primary" id="start">يلا</button>
   </div>
 </div>
 
@@ -134,7 +143,8 @@ var TASKS=[
 var ANCHOR={phone:[-0.5,0.78,0.2],laptop:[1.4,1.25,0.35],fridge:[-1.4,2.0,-1.5],water:[-2.2,1.28,0.55],food:[1.78,1.2,-1.6],iron:[0.65,1.05,1.2]};
 
 /* ---------- حالة اللعبة ---------- */
-var S={mode:'intro',left:TOTAL,load:0,fuse:0,dip:0,fuseCount:0,dipFired:false,dipAt:0.5+Math.random()*0.25,t:0,anim:0};
+var S={mode:'intro',left:TOTAL,load:0,fuse:0,dip:0,fuseCount:0,dipFired:false,dipAt:0.5+Math.random()*0.25,t:0,anim:0,tut:0,tutT:0,overT:0,overVal:0};
+var SEEN=false;try{SEEN=localStorage.getItem('eh_seen')==='1';}catch(e){}
 var BEST=0;
 try{BEST=parseInt(localStorage.getItem('eh_best')||'0',10)||0;}catch(e){}
 
@@ -346,6 +356,21 @@ function render(){
   }
   ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';
 
+  /* علامة الخطوة الأولى */
+  if(S.mode==='play'&&S.tut<3){
+    var tgt=project(ANCHOR[['phone','fridge','water'][S.tut]]);
+    var pl=Math.min(W,H)*0.05*(1+0.1*Math.sin(S.anim*5));
+    var al=0.55+0.35*Math.sin(S.anim*5);
+    ctx.strokeStyle='rgba(255,193,99,'+al+')';
+    ctx.lineWidth=3;
+    ctx.beginPath();ctx.arc(tgt[0],tgt[1],pl,0,6.2832);ctx.stroke();
+    ctx.globalAlpha=0.45;
+    ctx.beginPath();ctx.arc(tgt[0],tgt[1],pl*0.62,0,6.2832);ctx.stroke();
+    ctx.globalAlpha=1;
+    var ay=tgt[1]-pl-12-3*Math.sin(S.anim*5);
+    ctx.fillStyle='#ffc163';
+    ctx.beginPath();ctx.moveTo(tgt[0]-8,ay-11);ctx.lineTo(tgt[0]+8,ay-11);ctx.lineTo(tgt[0],ay);ctx.closePath();ctx.fill();
+  }
   /* حلقات التقدّم */
   for(var ti=0;ti<TASKS.length;ti++){
     var t=TASKS[ti];
@@ -401,30 +426,37 @@ function buildLoad(){
 function syncUI(){
   document.getElementById('tmin').textContent=ar(S.left);
   document.getElementById('barfill').style.width=(S.left/TOTAL*100)+'%';
-  document.getElementById('loadnum').textContent=ar(S.load);
+  var over=S.overT>0;
+  var ln=document.getElementById('loadnum');
+  var shown=over?S.overVal:S.load;
+  if(S._ll!==shown){
+    S._ll=shown;
+    ln.style.transform='scale(1.35)';
+    setTimeout(function(){ln.style.transform='scale(1)';},180);
+  }
+  ln.textContent=ar(shown);
+  ln.className=over?'bad':'';
   var kids=loadbars.children;
   for(var i=0;i<kids.length;i++){
-    kids[i].className=i<S.load?'on':'';
+    kids[i].className=over?'over':(i<S.load?'on':'');
   }
-  var hint=document.getElementById('hint');
-  if(S.mode==='end'){hint.textContent='خلصت الساعة';}
-  else if(S.fuse>0){hint.textContent='الفيوز ضرب — استنى';}
-  else if(S.dip>0){hint.textContent='الكهرباء بتلخبط…';}
-  else if(S.load>=CAP){hint.textContent='الحمل كامل';}
-  else if(S.load>0){hint.textContent='شغال';}
-  else{hint.textContent='مفيش حاجة شغالة';}
+  var ck=document.querySelector('.clock');
+  ck.className=(S.mode==='play'&&S.tut<4)?'clock dim':'clock';
   for(var k=0;k<TASKS.length;k++){
     var t=TASKS[k],o=btns[t.id];
     if(!o)continue;
-    o.el.className='tb'+(t.done?' done':(t.on?' on':''))+((!t.on&&!t.done&&S.load+t.load>CAP)?' risk':'');
+    var cls='tb'+(t.done?' done':(t.on?' on':''));
+    if(!t.on&&!t.done&&S.load+t.load>CAP&&S.tut>=4)cls+=' risk';
+    if(S.mode==='play'&&S.tut<3&&t.id===['phone','fridge','water'][S.tut])cls+=' hint';
+    o.el.className=cls;
     o.bar.style.width=(t.prog/t.need*100)+'%';
   }
 }
 var toastEl=document.getElementById('toast'),toastT=0;
-function toast(msg){
+function toast(msg,sticky){
   toastEl.textContent=msg;toastEl.classList.add('show');
   clearTimeout(toastT);
-  toastT=setTimeout(function(){toastEl.classList.remove('show');},2200);
+  if(!sticky)toastT=setTimeout(function(){toastEl.classList.remove('show');},2600);
 }
 
 /* ---------- صوت ---------- */
@@ -452,24 +484,44 @@ function sEnd(){tone(300,0.5,'sine',0.07);tone(220,0.7,'sine',0.06,0.18);tone(15
 function reset(){
   S.mode='play';S.left=TOTAL;S.load=0;S.fuse=0;S.dip=0;S.fuseCount=0;S.dipFired=false;
   S.dipAt=0.5+Math.random()*0.25;S.anim=0;
+  S.tutT=0;S.overT=0;S.overVal=0;
   for(var i=0;i<TASKS.length;i++){TASKS[i].on=false;TASKS[i].prog=0;TASKS[i].done=false;}
   PARTS.length=0;
+  if(SEEN){S.tut=4;toastEl.classList.remove('show');}
+  else{S.tut=0;toast('دوس على الموبايل',true);}
   syncUI();
 }
 function toggle(t){
   if(S.mode!=='play'||t.done)return;
   if(t.on){t.on=false;sClick();}
   else{
-    if(S.load+t.load>CAP){blowFuse();return;}
+    if(S.load+t.load>CAP){blowFuse(S.load+t.load);return;}
     t.on=true;sClick();
+    var a=ANCHOR[t.id];
+    for(var i=0;i<14;i++){
+      spawn(a[0]+(Math.random()-0.5)*0.3,a[1]+(Math.random()-0.5)*0.3,a[2],
+            (Math.random()-0.5)*0.9,0.5+Math.random()*0.8,(Math.random()-0.5)*0.9,
+            0.55,0.03,'#ffc163');
+    }
   }
   syncUI();
 }
-function blowFuse(){
+function blowFuse(total){
   S.fuse=4;S.fuseCount++;
   for(var i=0;i<TASKS.length;i++)TASKS[i].on=false;
-  S.load=0;
-  sFuse();toast('الفيوز ضرب! شيل حاجة قبل ما تشغّل');
+  S.load=0;S.overVal=total||CAP+1;S.overT=1.1;
+  loadbars.className='bars alarm';
+  setTimeout(function(){loadbars.className='bars';},420);
+  sFuse();
+  toast('الفيوز ضرب! ٥ وحدات بس',S.tut<3);
+  syncUI();
+}
+function startHour(){
+  S.tut=4;S.tutT=0;S.fuse=0;S.fuseCount=0;S.overT=0;S.left=TOTAL;S.dipFired=false;
+  S.dipAt=0.5+Math.random()*0.25;
+  try{localStorage.setItem('eh_seen','1');SEEN=true;}catch(e){}
+  toast('الساعة بدأت — خلّص أكبر عدد',false);
+  sClick();
   syncUI();
 }
 function endGame(){
@@ -506,6 +558,8 @@ function endGame(){
 function update(dt){
   S.anim+=dt;
   var gm=dt*TOTAL/ROUND;
+  var guided=S.tut<4;
+  if(S.overT>0)S.overT-=dt;
   if(S.fuse>0){S.fuse-=gm;if(S.fuse<=0){S.fuse=0;toast('الكهرباء رجعت');}}
   if(S.dip>0){S.dip-=gm;if(S.dip<=0){S.dip=0;toast('الكهرباء رجعت');}}
   var powered=S.fuse<=0&&S.dip<=0;
@@ -525,9 +579,26 @@ function update(dt){
     if(!t.on&&!t.done&&t.prog>0&&powered&&t.decay){t.prog=Math.max(0,t.prog-gm*t.decay);}
   }
   S.load=load;
-  S.left-=gm;
-  var frac=1-S.left/TOTAL;
-  if(!S.dipFired&&frac>=S.dipAt&&S.fuse<=0){S.dipFired=true;S.dip=3;toast('الكهرباء لخبطت… كل حاجة وقفت شوية');}
+  /* guided first steps: the clock is held while he learns the loop */
+  if(S.tut===0){
+    var ph=byId('phone');
+    if(ph&&(ph.on||ph.prog>0||ph.done)){S.tut=1;toast('دوس على التلاجة',true);}
+  }else if(S.tut===1){
+    var fr=byId('fridge');
+    if(fr&&(fr.on||fr.prog>0||fr.done)){S.tut=2;toast('دوس على الطرمبة',true);}
+  }else if(S.tut===2){
+    var wt0=byId('water');
+    if(S.fuse>0){S.tut=3;S.tutT=0;}
+    else if(wt0&&wt0.on){S.tut=3;S.tutT=0;toast('شغّلت تلاتة مع بعض',true);}
+  }else if(S.tut===3){
+    S.tutT+=dt;
+    if(S.tutT>2.6)startHour();
+  }
+  if(!guided){
+    S.left-=gm;
+    var frac=1-S.left/TOTAL;
+    if(!S.dipFired&&frac>=S.dipAt&&S.fuse<=0){S.dipFired=true;S.dip=3;toast('الكهرباء لخبطت… كل حاجة وقفت شوية');}
+  }
   if(S.left<=0){S.left=0;endGame();return;}
   /* دخان/لهب/بخار */
   if(powered){
